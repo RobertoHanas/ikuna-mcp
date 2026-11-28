@@ -17,6 +17,7 @@ Keep these fields aligned for every release:
 
 - `package.json`: `version`, `mcpName`
 - `server.json`: `version`, `name`, `packages[0].version`, `packages[0].identifier`
+- `README.md`: the version in the MCP Registry line near the top
 
 The registry name is `io.github.RobertoHanas/ikuna-mcp`, matching the repository owner's GitHub namespace. The npm package name is `ikuna-mcp`. If the name cannot be claimed, update both manifests and every installation snippet before publishing.
 
