@@ -1,7 +1,7 @@
 {
   "name": "ikuna-mcp",
   "mcpName": "io.github.RobertoHanas/ikuna-mcp",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "Stdio bridge to the MCP server included with the Ikuna macOS app, and a command that installs the app",
   "homepage": "https://www.npmjs.com/package/ikuna-mcp",
   "repository": {
@@ -10,8 +10,7 @@
   },
   "type": "module",
   "bin": {
-    "ikuna-mcp": "bin/ikuna-mcp.mjs",
-    "ikuna": "bin/ikuna.mjs"
+    "ikuna-mcp": "bin/ikuna-mcp.mjs"
   },
   "scripts": {
     "test": "node --test"
