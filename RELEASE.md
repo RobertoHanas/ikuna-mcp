@@ -44,6 +44,18 @@ npm view ikuna-mcp version mcpName --registry=https://registry.npmjs.org
 
 Complete npm's account and two-factor authentication prompts interactively. Never commit tokens. Verify `npx -y ikuna-mcp --help` from outside this repository, then run the read-only live check through the published package.
 
+## Publish the `ikuna` alias
+
+`packages/ikuna` is a separate npm package named `ikuna` whose only job is to run this package's installer. It depends on the `ikuna-mcp` version that contains `bin/install.mjs`, so publish it after `ikuna-mcp`:
+
+```sh
+cd packages/ikuna
+npm publish --access public --registry=https://registry.npmjs.org
+npx -y ikuna --dry-run
+```
+
+The dependency range in `packages/ikuna/package.json` has to match the version published here. If the version number changes, change that range in the same release.
+
 ## Publish the MCP Registry listing
 
 Install the official `mcp-publisher` CLI using the [Registry quickstart](https://modelcontextprotocol.io/registry/quickstart). In this package directory:
