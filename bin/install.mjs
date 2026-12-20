@@ -78,6 +78,12 @@ Options:
 Exit status: 0 installed (or verified), 1 a check failed, 2 nothing was done.
 `;
 
+// The same flags, under whichever command the user actually ran.
+export function helpText(entryPath = process.argv[1]) {
+  const command = entryPath && entryPath.includes("ikuna-mcp") ? "ikuna-mcp install" : "ikuna";
+  return HELP.replace("Usage: ikuna-mcp install [options]", `Usage: ${command} [options]`);
+}
+
 export class InstallError extends Error {
   constructor(message, exitCode = EXIT_FAILED) {
     super(message);
@@ -537,7 +543,7 @@ export async function runInstall({
   const writeError = (text) => stderr.write(`${text}\n`);
 
   if (options.action === "help") {
-    stdout.write(HELP);
+    stdout.write(helpText(process.argv[1]));
     return EXIT_INSTALLED;
   }
   if (options.action === "version") {
