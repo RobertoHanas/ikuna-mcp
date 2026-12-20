@@ -8,6 +8,7 @@ import process from "node:process";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { knownClientIDs, runSetup } from "./setup.mjs";
+import { InstallError, runInstall } from "./install.mjs";
 
 const BUNDLE_ID = "com.brnsft.ikuna.macos";
 const HELPER_RELATIVE_PATH = "Contents/bin/ikuna-mcp";
@@ -18,6 +19,7 @@ const START_FIRST = "Ikuna is not running. Start Ikuna first, then run npx -y ik
 const INSTALL_URL = "https://www.brnsft.com/ikuna";
 const HELP = `Usage: ikuna-mcp [--app-path /path/to/Ikuna.app]
        ikuna-mcp setup [--repair] [--client CLIENT] [--app-path PATH]
+       ikuna-mcp install [--yes] [--dry-run] [--update] [--verify-only]
 
 Bridge MCP stdio to the signed helper embedded in a running Ikuna app.
 
@@ -25,6 +27,11 @@ Setup:
   setup            Detect local MCP clients, merge Ikuna config, and verify
   --repair         Explicitly repair missing, stale, or corrupt Ikuna config
   --client CLIENT  Limit setup to: ${knownClientIDs().join(", ")}
+
+Install:
+  install          Download and install the Ikuna app. Asks before downloading,
+                   and verifies the signature and notarization before copying.
+                   Run ikuna-mcp install --help for the full option list.
 
 Options:
   --app-path PATH  Select a particular running Ikuna.app bundle
@@ -178,7 +185,11 @@ async function selectRunningApp({ runningPaths, installedPath }, requestedPath) 
     if (installedPath && await isInstalledApp(installedPath)) {
       throw new CliError("Ikuna is installed but not running. Open Ikuna, then run npx -y ikuna-mcp again.");
     }
-    throw new CliError(`Ikuna is not installed. Install Ikuna from ${INSTALL_URL}, open it, then run npx -y ikuna-mcp again.`);
+    throw new CliError(
+      "Ikuna is not installed. Run `npx -y ikuna-mcp install` to download and install it "
+      + `(it asks first and verifies the download), or install it from ${INSTALL_URL}. `
+      + "Then open Ikuna and run npx -y ikuna-mcp again.",
+    );
   }
 
   const canonicalRunningPaths = [...new Set(await Promise.all(runningPaths.map(canonicalPath)))];
@@ -422,6 +433,10 @@ async function verifySetup(requestedAppPath) {
 }
 
 export async function main(argv = process.argv.slice(2)) {
+  if (argv[0] === "install") {
+    return runInstall({ argv: argv.slice(1) });
+  }
+
   const parsedArguments = parseArguments(argv);
   if (parsedArguments.action === "help") {
     process.stdout.write(HELP);
@@ -471,7 +486,7 @@ if (isEntryPoint) {
     (code) => { process.exitCode = code; },
     (error) => {
       process.stderr.write(`[ikuna-mcp] ${error instanceof Error ? error.message : String(error)}\n`);
-      process.exitCode = 1;
+      process.exitCode = error instanceof InstallError ? error.exitCode : 1;
     },
   );
 }

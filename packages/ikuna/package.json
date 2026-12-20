@@ -1,0 +1,35 @@
+{
+  "name": "ikuna",
+  "version": "0.1.0",
+  "description": "Install the Ikuna macOS app from the command line",
+  "homepage": "https://ikuna.app",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/RobertoHanas/ikuna-mcp.git",
+    "directory": "packages/ikuna"
+  },
+  "type": "module",
+  "bin": {
+    "ikuna": "bin/ikuna.mjs"
+  },
+  "dependencies": {
+    "ikuna-mcp": "^0.3.0"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "os": [
+    "darwin"
+  ],
+  "files": [
+    "bin/",
+    "README.md"
+  ],
+  "keywords": [
+    "ikuna",
+    "macos",
+    "workspace",
+    "installer"
+  ],
+  "license": "MIT"
+}
