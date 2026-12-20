@@ -30,13 +30,13 @@ npx -y ikuna-mcp install --yes           # no prompt, for scripts
 
 An existing installation is never replaced without `--update`, and Ikuna must not be running while it is replaced. `--app-dir DIR` installs somewhere other than `/Applications`, and `--team-id ID` additionally pins the Apple Developer Team ID that signs the app.
 
-`ikuna` is the same command as a separate binary, for someone who wants the app without the bridge:
+`npx ikuna` is the same installer from a package named after the app, for someone who wants Ikuna without the bridge:
 
 ```sh
-npx -y --package ikuna-mcp ikuna
+npx -y ikuna
 ```
 
-Run `npx ikuna` on its own and npm resolves whatever package owns that name, which is not this one.
+That package is `packages/ikuna` in this repository and only delegates to this installer, so the checks above are the checks you get either way. Publish it after `ikuna-mcp`, since it depends on the version that contains the installer.
 
 ## Connect
 
