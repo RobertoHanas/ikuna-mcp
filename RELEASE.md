@@ -22,6 +22,18 @@ The registry name is `io.github.RobertoHanas/ikuna-mcp`, matching the repository
 
 With Ikuna open, exercise a local packed install with a read-only MCP client: initialize, tools/list, health, EOF. Verify both modern and legacy sessions remain independent. Also test the fixture-backed failure paths: an installed but closed app must say to open Ikuna, while a missing installation must link to `https://www.brnsft.com/ikuna`. Both must fail promptly with empty stdout. Do not quit a user's active app just to run these tests.
 
+## Test the installer on a Mac
+
+`npm test` covers the installer with fixtures: the URL allowlist, the appcast size check, the consent gate, and every signature and notarization decision. It cannot exercise `codesign`, `spctl` or `hdiutil`, so run these on a Mac before publishing:
+
+```sh
+npx -y ikuna-mcp install --dry-run                   # version and size must match the appcast
+npx -y ikuna-mcp install --verify-only               # against an already installed Ikuna.app
+npx -y ikuna-mcp install --app-dir ~/Applications    # a real download, outside /Applications
+```
+
+The last one downloads the public DMG and must end with a verified install. Then check the refusal paths: point a local copy of `DOWNLOAD_URL` at another host and confirm it stops before downloading, and corrupt a byte of a local copy of the DMG and confirm the size check stops it before the disk image is opened.
+
 ## Publish npm first
 
 ```sh
