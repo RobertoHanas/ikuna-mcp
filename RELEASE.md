@@ -15,8 +15,10 @@ Confirm the tarball includes the executable, its runtime source, `package.json`,
 
 Keep these fields aligned for every release:
 
-- `package.json`: `version`, `mcpName`
-- `server.json`: `version`, `name`, `packages[0].version`, `packages[0].identifier`
+- `package.json`: `version`, `mcpName`, `homepage`
+- `server.json`: `version`, `name`, `websiteUrl`, `packages[0].version`, `packages[0].identifier`
+
+`homepage` and `websiteUrl` must be the same product URL, `https://ikuna.app/mcp`, never the npm listing page. `npm test` enforces every field in this list, plus "the README names no version" and the bridge-to-app contract recorded in `CONTRACT.md`.
 
 The registry name is `io.github.RobertoHanas/ikuna-mcp`, matching the repository owner's GitHub namespace. The npm package name is `ikuna-mcp`. If the name cannot be claimed, update both manifests and every installation snippet before publishing.
 
