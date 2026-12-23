@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { knownClientIDs } from "../bin/setup.mjs";
+import { MINIMUM_APP_VERSION, SUPPORTED_PROTOCOL_VERSIONS, compareVersions } from "../bin/ikuna-mcp.mjs";
 
 const readText = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 
@@ -14,23 +15,44 @@ const readme = readText("README.md");
 const contract = readText("CONTRACT.md");
 
 const HELPER_RELATIVE_PATH = "Contents/bin/ikuna-mcp";
+// Mirrors AutomationContract.supportedProtocolVersions in IkunaMacOS. Pinned
+// here on purpose: the source scan alone cannot notice a revision being dropped,
+// because the literal would disappear from both sides at once.
+const APP_PROTOCOL_VERSIONS = ["2026-07-28", "2025-11-25"];
 
-test("setup negotiates one MCP protocol revision and verifies that same revision", () => {
+test("the bridge knows every protocol revision the app supports", () => {
+  assert.deepEqual(
+    [...SUPPORTED_PROTOCOL_VERSIONS].sort(),
+    [...APP_PROTOCOL_VERSIONS].sort(),
+    "the bridge's list must mirror the app's supportedProtocolVersions",
+  );
   const revisions = [...new Set([...bridge.matchAll(/"(\d{4}-\d{2}-\d{2})"/g)].map((match) => match[1]))];
-  assert.equal(
-    revisions.length,
-    1,
-    `bin/ikuna-mcp.mjs must name exactly one protocol revision, found ${revisions.join(", ") || "none"}`,
+  assert.deepEqual(
+    [...revisions].sort(),
+    [...SUPPORTED_PROTOCOL_VERSIONS].sort(),
+    `bin/ikuna-mcp.mjs names ${revisions.join(", ") || "no revision"} but exports ${SUPPORTED_PROTOCOL_VERSIONS.join(", ")}`,
   );
   assert.match(
     bridge,
-    new RegExp(`protocolVersion: "${revisions[0]}"`),
-    "the setup handshake must request the revision it then requires in the reply",
+    /protocolVersion: PREFERRED_PROTOCOL_VERSION/,
+    "setup must negotiate the newest revision rather than a literal",
   );
-  assert.ok(
-    contract.includes(`\`${revisions[0]}\``),
-    `CONTRACT.md must record the revision the bridge verifies (${revisions[0]})`,
+  for (const revision of SUPPORTED_PROTOCOL_VERSIONS) {
+    assert.ok(
+      contract.includes(`\`${revision}\``),
+      `CONTRACT.md must record protocol revision ${revision}`,
+    );
+  }
+});
+
+test("the app version floor is declared and recorded", () => {
+  assert.equal(
+    compareVersions(MINIMUM_APP_VERSION, "1.2.5"),
+    0,
+    "the floor is 1.2.5, the first build with AI Connections out of beta; changing it must be deliberate",
   );
+  assert.match(bridge, /CFBundleShortVersionString/, "the gate must read the bundle's own version");
+  assert.ok(contract.includes(MINIMUM_APP_VERSION), "CONTRACT.md must record the minimum app version");
 });
 
 test("setup treats the app's health tool as the readiness contract", () => {
