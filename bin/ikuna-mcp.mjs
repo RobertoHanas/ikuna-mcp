@@ -13,6 +13,24 @@ const BUNDLE_ID = "com.brnsft.ikuna.macos";
 const HELPER_RELATIVE_PATH = "Contents/bin/ikuna-mcp";
 const DEFAULT_DISCOVERY_TIMEOUT_MS = 2_000;
 const MAX_DISCOVERY_OUTPUT_BYTES = 64 * 1024;
+const DEFAULT_VERSION_TIMEOUT_MS = 2_000;
+
+// The protocol revisions Ikuna's automation contract accepts, newest first
+// (`supportedProtocolVersions` in IkunaMacOS LocalPackages/IkunaAutomationCore/
+// Sources/IkunaAutomationCore/AutomationContract.swift). Setup negotiates the
+// newest and accepts any revision on this list, so a build that knows only the
+// legacy revision still verifies. A revision the app answers with that is not
+// listed here is a contract this package does not understand, and setup says so
+// instead of calling the app ready.
+export const SUPPORTED_PROTOCOL_VERSIONS = ["2026-07-28", "2025-11-25"];
+const PREFERRED_PROTOCOL_VERSION = SUPPORTED_PROTOCOL_VERSIONS[0];
+
+// The oldest Ikuna whose embedded helper serves the handshake this bridge
+// verifies. 1.2.5 is the first public build with AI Connections out of beta
+// (release notes: "AI Connections is out of beta"); earlier builds shipped the
+// bridge behind beta flags. The live handshake stays the real contract check,
+// this only turns "it just does not work" into a message that says to update.
+export const MINIMUM_APP_VERSION = "1.2.5";
 const VERSION = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
 const START_FIRST = "Ikuna is not running. Start Ikuna first, then run npx -y ikuna-mcp again.";
 const INSTALL_URL = "https://www.brnsft.com/ikuna";
@@ -324,6 +342,89 @@ function runHelper(helperPath) {
   });
 }
 
+function parseVersion(value) {
+  const match = /^\s*(\d+)(?:\.(\d+))?(?:\.(\d+))?/.exec(String(value ?? ""));
+  if (!match) return null;
+  return [Number(match[1]), Number(match[2] ?? 0), Number(match[3] ?? 0)];
+}
+
+// Returns -1, 0 or 1, or null when either side is not a version we can read.
+export function compareVersions(left, right) {
+  const a = parseVersion(left);
+  const b = parseVersion(right);
+  if (!a || !b) return null;
+  for (let index = 0; index < a.length; index += 1) {
+    if (a[index] !== b[index]) return a[index] < b[index] ? -1 : 1;
+  }
+  return 0;
+}
+
+// Reads the running bundle's CFBundleShortVersionString. `defaults` is used
+// instead of parsing Info.plist because a shipped app's plist is usually
+// binary, and the bridge carries no dependencies.
+function readAppVersion(appPath, {
+  executable = process.env.NODE_ENV === "test" && process.env.IKUNA_MCP_TEST_DEFAULTS
+    ? process.env.IKUNA_MCP_TEST_DEFAULTS
+    : "/usr/bin/defaults",
+  timeoutMs = DEFAULT_VERSION_TIMEOUT_MS,
+} = {}) {
+  return new Promise((resolveVersion) => {
+    let settled = false;
+    let timeout;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      if (timeout) clearTimeout(timeout);
+      resolveVersion(value);
+    };
+
+    let child;
+    try {
+      child = spawn(executable, ["read", resolve(appPath, "Contents", "Info"), "CFBundleShortVersionString"], {
+        stdio: ["ignore", "pipe", "ignore"],
+      });
+    } catch {
+      finish(null);
+      return;
+    }
+
+    let stdout = "";
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (chunk) => { stdout = `${stdout}${chunk}`.slice(0, 200); });
+    child.once("error", () => finish(null));
+    child.once("close", (code) => {
+      const version = stdout.trim();
+      finish(code === 0 && version ? version : null);
+    });
+    timeout = setTimeout(() => {
+      if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+      finish(null);
+    }, timeoutMs);
+    timeout.unref();
+  });
+}
+
+// Returns null when the app is new enough, or a sentence explaining why it is
+// not. An unreadable version is reported and skipped rather than turned into a
+// new way for a working install to fail; the handshake that follows is the real
+// contract check.
+async function checkMinimumAppVersion(appPath) {
+  const version = await readAppVersion(appPath);
+  if (!version) {
+    process.stderr.write("[ikuna-mcp] Could not read Ikuna's version; skipping the minimum version check.\n");
+    return null;
+  }
+  const comparison = compareVersions(version, MINIMUM_APP_VERSION);
+  if (comparison === null) {
+    process.stderr.write(`[ikuna-mcp] Could not compare Ikuna ${version} with the minimum ${MINIMUM_APP_VERSION}; skipping the version check.\n`);
+    return null;
+  }
+  if (comparison < 0) {
+    return `Ikuna ${version} is older than ${MINIMUM_APP_VERSION}, the first build with the AI Connections bridge this package talks to. Update Ikuna, then reconnect.`;
+  }
+  return null;
+}
+
 function verifyHelper(helperPath) {
   return new Promise((resolveVerification) => {
     const child = spawn(helperPath, [], {
@@ -376,8 +477,19 @@ function verifyHelper(helperPath) {
           try { return JSON.parse(healthResult?.content?.find((item) => item.type === "text")?.text ?? "null"); }
           catch { return undefined; }
         })();
-      if (initialization?.error || initialization?.result?.protocolVersion !== "2025-11-25"
-          || tools?.error || !Array.isArray(tools?.result?.tools)
+      const negotiatedProtocolVersion = initialization?.result?.protocolVersion;
+      if (initialization?.error) {
+        finish({ ok: false, message: "Handshake failed. Review AI Connections permissions, open Ikuna, and retry." });
+        return;
+      }
+      if (!SUPPORTED_PROTOCOL_VERSIONS.includes(negotiatedProtocolVersion)) {
+        finish({
+          ok: false,
+          message: `Ikuna answered with MCP protocol ${negotiatedProtocolVersion ?? "unknown"}, which this package does not support (it knows ${SUPPORTED_PROTOCOL_VERSIONS.join(", ")}). Update ikuna-mcp or Ikuna, then retry.`,
+        });
+        return;
+      }
+      if (tools?.error || !Array.isArray(tools?.result?.tools)
           || prompts?.error || !Array.isArray(prompts?.result?.prompts) || health?.error
           || healthResult?.isError === true || payload?.appReachable !== true || payload?.status !== "ready") {
         finish({ ok: false, message: "Handshake failed. Review AI Connections permissions, open Ikuna, and retry." });
@@ -385,11 +497,11 @@ function verifyHelper(helperPath) {
       }
       const toolCount = tools.result?.tools?.length ?? 0;
       const promptCount = prompts.result?.prompts?.length ?? 0;
-      finish({ ok: true, message: `Handshake OK: Ikuna ready, ${toolCount} tools, ${promptCount} prompts.` });
+      finish({ ok: true, message: `Handshake OK: Ikuna ready, ${toolCount} tools, ${promptCount} prompts, MCP ${negotiatedProtocolVersion}.` });
     });
 
     const requests = [
-      { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "ikuna-setup", version: VERSION } } },
+      { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: PREFERRED_PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: "ikuna-setup", version: VERSION } } },
       { jsonrpc: "2.0", method: "notifications/initialized" },
       { jsonrpc: "2.0", id: 2, method: "tools/list", params: {} },
       { jsonrpc: "2.0", id: 3, method: "prompts/list", params: {} },
@@ -399,7 +511,7 @@ function verifyHelper(helperPath) {
   });
 }
 
-async function verifySetup(requestedAppPath) {
+export async function verifySetup(requestedAppPath) {
   let discovery;
   try {
     discovery = await discoverApp();
@@ -418,6 +530,8 @@ async function verifySetup(requestedAppPath) {
   } catch {
     return { ok: false, message: `Ikuna's MCP helper is missing at ${helperPath}. Update or reinstall Ikuna, then retry.` };
   }
+  const tooOld = await checkMinimumAppVersion(appPath);
+  if (tooOld) return { ok: false, message: `${tooOld} Configuration was saved; update Ikuna and rerun setup.` };
   return verifyHelper(helperPath);
 }
 
@@ -452,6 +566,9 @@ export async function main(argv = process.argv.slice(2)) {
   } catch {
     throw new CliError(`Ikuna is running, but its MCP bridge is missing or not executable at ${helperPath}. Reinstall or update Ikuna.`);
   }
+
+  const tooOld = await checkMinimumAppVersion(appPath);
+  if (tooOld) throw new CliError(tooOld);
 
   return runHelper(helperPath);
 }
